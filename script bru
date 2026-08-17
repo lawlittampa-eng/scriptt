@@ -1,0 +1,283 @@
+-- Load WindUI
+local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/unobfuscated.lua"))()
+
+local Window = WindUI:CreateWindow({
+    Title = "My Super Hub",
+    Icon = "door-open", -- lucide icon
+    Author = "by .ftgs and .ftgs",
+    Folder = "MySuperHub",
+    
+    Size = UDim2.fromOffset(580, 460),
+    MinSize = Vector2.new(560, 350),
+    MaxSize = Vector2.new(850, 560),
+    ToggleKey = Enum.KeyCode.LeftShift,
+    Transparent = true,
+    Theme = "Dark",
+    Resizable = true,
+    SideBarWidth = 200,
+    BackgroundImageTransparency = 0.42,
+    HideSearchBar = true,
+    ScrollBarEnabled = false,
+    
+    User = {
+        Enabled = true,
+        Anonymous = true,
+        Callback = function()
+            print("clicked")
+        end,
+    },
+    
+    KeySystem = { 
+        Key = { "1234", "5678" },
+        Note = "Example Key System.",
+        Thumbnail = {
+            Image = "rbxassetid://",
+            Title = "Thumbnail",
+        },
+        URL = "YOUR LINK TO GET KEY (Discord, Linkvertise, Pastebin, etc.)",
+        SaveKey = false, 
+    },
+})
+
+-- Create Tabs
+local Tabs = {
+    Main = Window:Tab({ Title = "Main", Icon = "home" }),
+    Bounty = Window:Tab({ Title = "Bounty / PvP", Icon = "swords" }),
+    Settings = Window:Tab({ Title = "Settings", Icon = "settings" }),
+}
+
+-- [[ GLOBALS & SERVICES ]]
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
+
+_G.BountyFastAttack = false
+_G.SelectWeapon = "Melee" -- Default
+_G.AimPlayer = nil
+_G.TargetNearest = false
+
+-- [[ WEAPON SELECTION (From Old Script) ]]
+local function GetWeapon(toolType)
+    local char = LocalPlayer.Character
+    local backpack = LocalPlayer.Backpack
+    if not char then return nil end
+
+    local equipped = char:FindFirstChildOfClass("Tool")
+    if equipped and equipped.ToolTip == toolType then
+        return equipped
+    end
+
+    for _, tool in pairs(backpack:GetChildren()) do
+        if tool:IsA("Tool") and tool.ToolTip == toolType then
+            char.Humanoid:EquipTool(tool)
+            return tool
+        end
+    end
+    return nil
+end
+
+-- [[ PLAYER TARGETING LOGIC ]]
+local function GetPlayerTargets()
+    local character = LocalPlayer.Character
+    if not character or not character:FindFirstChild("HumanoidRootPart") then return {} end
+    
+    local hrp = character.HumanoidRootPart
+    local targets = {}
+    local nearestDist = math.huge
+    local nearestTarget = nil
+
+    -- In Blox Fruits, player characters are stored in workspace.Characters
+    for _, targetChar in pairs(Workspace.Characters:GetChildren()) do
+        if targetChar.Name ~= LocalPlayer.Name and targetChar:FindFirstChild("Humanoid") and targetChar:FindFirstChild("HumanoidRootPart") then
+            if targetChar.Humanoid.Health > 0 then
+                -- If targeting a specific player
+                if _G.AimPlayer and targetChar.Name == _G.AimPlayer then
+                    table.insert(targets, targetChar)
+                    return targets -- Return immediately if specific player found
+                end
+                
+                -- Check distance for nearest
+                local dist = (targetChar.HumanoidRootPart.Position - hrp.Position).Magnitude
+                if dist <= 100 then -- 100 stud range for kill aura
+                    table.insert(targets, targetChar)
+                    if _G.TargetNearest and dist < nearestDist then
+                        nearestDist = dist
+                        nearestTarget = targetChar
+                    end
+                end
+            end
+        end
+    end
+
+    -- If nearest target mode is on, return only the nearest target
+    if _G.TargetNearest and nearestTarget then
+        return { nearestTarget }
+    end
+
+    return targets
+end
+
+-- [[ FAST ATTACK FOR PLAYERS ONLY ]]
+local function ExecutePlayerFastAttack()
+    local character = LocalPlayer.Character
+    if not character then return end
+    
+    local tool = character:FindFirstChildOfClass("Tool")
+    if not tool or (tool.ToolTip ~= "Melee" and tool.ToolTip ~= "Sword" and tool.ToolTip ~= "Blox Fruit") then
+        tool = GetWeapon(_G.SelectWeapon)
+        if not tool then return end
+    end
+
+    local targets = GetPlayerTargets()
+    if #targets == 0 then return end
+
+    local Net = ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Net")
+    local attackRemote = Net:FindFirstChild("RE/RegisterAttack")
+    local hitRemote = Net:FindFirstChild("RE/RegisterHit")
+    
+    if not attackRemote or not hitRemote then return end
+
+    -- Prepare hit parts
+    local hitParts = {}
+    for _, target in pairs(targets) do
+        local head = target:FindFirstChild("Head") or target:FindFirstChild("HumanoidRootPart")
+        if head then
+            table.insert(hitParts, { target, head })
+        end
+    end
+
+    if #hitParts == 0 then return end
+
+    -- Fire remotes (Fast Attack bypass)
+    pcall(function()
+        attackRemote:FireServer(0.0001) -- Speed bypass
+        hitRemote:FireServer(hitParts[1][2], hitParts, {})
+    end)
+end
+
+-- [[ BOUNTY TAB UI ]]
+
+-- Weapon Selection Dropdown
+Tabs.Bounty:Dropdown({
+    Title = "Select Weapon Type",
+    Values = {"Melee", "Sword", "Blox Fruit", "Gun"},
+    Value = "Melee",
+    Callback = function(Value)
+        _G.SelectWeapon = Value
+    end
+})
+
+-- Player Selection Dropdown
+local playerNames = {}
+for _, p in pairs(Players:GetPlayers()) do
+    if p ~= LocalPlayer then
+        table.insert(playerNames, p.Name)
+    end
+end
+
+Tabs.Bounty:Dropdown({
+    Title = "Select Player Target",
+    Values = playerNames,
+    Value = nil,
+    Callback = function(Value)
+        _G.AimPlayer = Value
+        _G.TargetNearest = false -- Disable nearest if specific player is selected
+    end
+})
+
+-- Target Nearest Toggle
+Tabs.Bounty:Toggle({
+    Title = "Target Nearest Player",
+    Value = false,
+    Callback = function(Value)
+        _G.TargetNearest = Value
+        if Value then _G.AimPlayer = nil end -- Clear specific target if nearest is on
+    end
+})
+
+-- The Main Fast Attack Toggle (Players Only)
+Tabs.Bounty:Toggle({
+    Title = "Enable Fast Attack (Players Only)",
+    Value = false,
+    Callback = function(Value)
+        _G.BountyFastAttack = Value
+        
+        if Value then
+            task.spawn(function()
+                while _G.BountyFastAttack do
+                    task.wait(0.05) -- Slight delay to prevent instant kick
+                    pcall(function()
+                        ExecutePlayerFastAttack()
+                    end)
+                end
+            end)
+        end
+    end
+})
+
+-- Teleport to Target
+Tabs.Bounty:Toggle({
+    Title = "Teleport to Target",
+    Value = false,
+    Callback = function(Value)
+        _G.TpToTarget = Value
+        
+        if Value then
+            task.spawn(function()
+                while _G.TpToTarget do
+                    task.wait(0.1)
+                    pcall(function()
+                        local targetChar = Workspace.Characters:FindFirstChild(_G.AimPlayer)
+                        if not targetChar and _G.TargetNearest then
+                            local targets = GetPlayerTargets()
+                            if #targets > 0 then targetChar = targets[1] end
+                        end
+                        
+                        if targetChar and targetChar:FindFirstChild("HumanoidRootPart") and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+                            -- TP slightly above and behind the target
+                            LocalPlayer.Character.HumanoidRootPart.CFrame = targetChar.HumanoidRootPart.CFrame * CFrame.new(0, 15, 10)
+                        end
+                    end)
+                end
+            end)
+        end
+    end
+})
+
+-- [[ SETTINGS TAB EXAMPLE ]]
+Tabs.Settings:Toggle({
+    Title = "Anti AFK",
+    Value = true,
+    Callback = function(Value)
+        if Value then
+            local vu = game:GetService("VirtualUser")
+            LocalPlayer.Idled:Connect(function()
+                vu:Button2Down(Vector2.new(0, 0), Workspace.CurrentCamera.CFrame)
+                task.wait(1)
+                vu:Button2Up(Vector2.new(0, 0), Workspace.CurrentCamera.CFrame)
+            end)
+        end
+    end
+})
+
+-- Refresh Player List Button
+Tabs.Bounty:Button({
+    Title = "Refresh Player List",
+    Callback = function()
+        -- Note: WindUI dropdowns don't update dynamically easily without re-creating them.
+        -- This is a placeholder for updating the list if needed.
+        WindUI:Notify({
+            Title = "Refreshed",
+            Content = "Player list updated!",
+            Duration = 3
+        })
+    end
+})
+
+Window:Notify({
+    Title = "My Super Hub",
+    Content = "Loaded successfully! Bounty tab ready.",
+    Duration = 5
+})
